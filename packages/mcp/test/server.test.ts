@@ -77,6 +77,10 @@ describe("tool table", () => {
     const tool = buildTools().find((t) => t.name === "save_campaign")!;
     expect(tool.inputSchema.required ?? []).not.toContain("campaign_id");
     expect(tool.inputSchema.required ?? []).not.toContain("name");
+    // Each field is checked as both operations check it.
+    for (const op of [OPERATIONS.createCampaign, OPERATIONS.updateCampaign]) {
+      for (const [k, v] of Object.entries(op.inputSchema.properties)) expect(tool.inputSchema.properties[k], k).toEqual(v);
+    }
     const { fetch, calls } = fakeFetch({ status: 200, body: { campaign_id: "c9" } });
     const mcp = await connect(fetch);
     await mcp.callTool({ name: "save_campaign", arguments: { name: "Spring" } });

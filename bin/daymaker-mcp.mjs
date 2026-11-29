@@ -17770,6 +17770,10 @@ ${base.description}`) });
     }
     const field = extra[0];
     const [a, b] = [toolFor(plain), toolFor(keyed)];
+    const differs = Object.keys(a.inputSchema.properties).filter(
+      (k) => k in b.inputSchema.properties && JSON.stringify(a.inputSchema.properties[k]) !== JSON.stringify(b.inputSchema.properties[k])
+    );
+    if (differs.length) throw new Error(`hosted tool ${name}: ${differs.join(", ")} differ between ${a.operationId} and ${b.operationId}`);
     const required2 = (t) => t.inputSchema.required ?? [];
     const both = required2(a).filter((r) => required2(b).includes(r) && r !== field);
     out.push({

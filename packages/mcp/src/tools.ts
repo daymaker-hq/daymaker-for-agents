@@ -152,6 +152,11 @@ function hostedTools(ops: readonly OperationSpec[], taken: ReadonlySet<string>):
     }
     const field = extra[0]!;
     const [a, b] = [toolFor(plain!), toolFor(keyed!)];
+    // One input schema for both: a field the two operations check differently would be checked by one rule only.
+    const differs = Object.keys(a.inputSchema.properties).filter(
+      (k) => k in b.inputSchema.properties && JSON.stringify(a.inputSchema.properties[k]) !== JSON.stringify(b.inputSchema.properties[k]),
+    );
+    if (differs.length) throw new Error(`hosted tool ${name}: ${differs.join(", ")} differ between ${a.operationId} and ${b.operationId}`);
     const required = (t: DaymakerTool) => t.inputSchema.required ?? [];
     const both = required(a).filter((r) => required(b).includes(r) && r !== field);
     out.push({
