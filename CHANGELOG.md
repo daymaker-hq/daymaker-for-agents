@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0-rc.1
+
+A release candidate. It is not published to npm.
+
+- **`getLead` searches a lead's findings.** `findings_search` (words, at
+  most 200 characters) finds the findings that hold any of them among all
+  of a lead's findings, the ones that hold the most first.
+  `findings_topic` (at most 80 characters) keeps one of the lead's
+  `topics`. Both page 15 at a time with `findings_offset`; the answer adds
+  `findings_matched`, `findings_note`, `topics` and a `topic` on each
+  finding. The SDK sends only the query fields it declares, so 0.4.1
+  refuses these fields.
+- **The local MCP server lists the hosted server's tool names too.**
+  `get_workspace` (same as `get_me`), `save_campaign` (`create_campaign`
+  without `campaign_id`, `update_campaign` with it) and `get_send_status`
+  (same as `sync_purchase`) come from the contract's `x-mcp-tool`, the
+  definition both servers share. Every operation tool keeps its name.
+- `choose_gift`'s description says what happens to an offer or a payment
+  page when the pick changes, as the API's does.
+
 ## 0.4.1
 
 - **The Claude Code plugin is now only the plugin.** It has a folder of its

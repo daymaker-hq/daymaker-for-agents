@@ -2,7 +2,7 @@
 //   node scripts/docs.mjs          rewrite README.md
 //   node scripts/docs.mjs --check  fail if README.md is stale
 import { readFile, writeFile } from "node:fs/promises";
-import { buildTools } from "../packages/mcp/dist/tools.js";
+import { buildTools, toolName } from "../packages/mcp/dist/tools.js";
 import { OPERATIONS } from "../packages/sdk/dist/index.js";
 
 const START = "<!-- tools:start -->";
@@ -17,12 +17,17 @@ const rows = buildTools().map((t) => {
     op.idempotency === "required" ? "Idempotency-Key required" : op.idempotency === "optional" ? "takes an Idempotency-Key" : "",
   ].filter(Boolean).join(", ");
   const summary = op.summary.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+  if (t.name !== toolName(t.operationId)) {
+    // A hosted server's name for operations listed above under their own names.
+    const same = Object.values(OPERATIONS).filter((o) => o.mcpTool === t.name).map((o) => `\`${toolName(o.operationId)}\``).join(" or ");
+    return `| \`${t.name}\` | \`${t.operationId}\` | \`${op.method} ${op.path}\` | ${op.scope} | ${t.title.replace(/\|/g, "\\|")} | the hosted server's name; same as ${same} |`;
+  }
   return `| \`${t.name}\` | \`${t.operationId}\` | \`${op.method} ${op.path}\` | ${op.scope} | ${summary} | ${notes} |`;
 });
 const table = [
   START,
   "",
-  `${rows.length} tools, one per Daymaker API operation. A tool's name is the snake_case of its SDK method.`,
+  `${rows.length} tools: one per Daymaker API operation, named the snake_case of its SDK method, then the hosted server's names for the operations it names otherwise, so a prompt written for either server finds its tools.`,
   "",
   "| Tool | SDK method | Route | Scope | What it does | Notes |",
   "| ---- | ---------- | ----- | ----- | ------------ | ----- |",

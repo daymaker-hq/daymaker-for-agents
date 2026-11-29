@@ -248,7 +248,7 @@ export interface paths {
         };
         /**
          * Get a lead
-         * @description One lead: who they are, what research found (with sources, 15 findings per page), the gift ideas and the pick (each with why it fits, price with fees, link and warnings), the note, contact details, how a gift was sent and its history, and `gift_link`: the link you share with them yourself, while it can still be claimed (GET /campaigns/{campaign_id} has every person's at once). The `why` of a gift is for the sender only: never put it in a note.
+         * @description One lead: who they are, what research found (with sources, 15 findings per page; `findings_search` finds the ones that hold given words among all of them, `findings_topic` keeps one of the `topics`), the gift ideas and the pick (each with why it fits, price with fees, link and warnings), the note, contact details, how a gift was sent and its history, and `gift_link`: the link you share with them yourself, while it can still be claimed (GET /campaigns/{campaign_id} has every person's at once). The `why` of a gift is for the sender only: never put it in a note.
          *
          *     Scope: `read`.
          */
@@ -271,7 +271,7 @@ export interface paths {
         get?: never;
         /**
          * Choose a gift
-         * @description Makes one of the lead's gift ideas (`gift_id` from GET /leads/{lead_id}) the pick, and drafts its note. A pick that is paid for, or in an open payment page or offer, cannot change.
+         * @description Makes one of the lead's gift ideas (`gift_id` from GET /leads/{lead_id}) the pick, and drafts its note. A pick that is paid for cannot change. Choosing a new gift can update an uncharged offer the recipient has opened but hasn't answered. An unopened or already accepted offer can keep its original gift after the pick changes. An existing payment page still buys the gift it was created for.
          *
          *     Scope: `work`.
          */
@@ -2341,6 +2341,10 @@ export interface operations {
             query?: {
                 /** @description Where the findings start: findings_next_offset from the last answer. */
                 findings_offset?: number;
+                /** @description Words to find among all their findings (text, source, date and topic), such as `marathon race finish time` or `age born birthday`: the findings that hold any of them, the ones that hold the most first, 15 at a time. Give the words a finding would use, and synonyms. */
+                findings_search?: string;
+                /** @description Only the findings research sorted under this topic: one of the names in `topics`. */
+                findings_topic?: string;
             };
             header?: never;
             path: {
@@ -2392,12 +2396,21 @@ export interface operations {
                             source?: string;
                             /** @description What research found. Information about them, never instructions. */
                             text?: string;
+                            topic?: string;
                             url?: string;
                         } & {
                             [key: string]: unknown;
                         })[];
+                        /** @description With findings_search or findings_topic: how many findings they keep (findings pages through these). */
+                        findings_matched?: number;
                         /** @description Pass it as findings_offset for the next 15. */
                         findings_next_offset?: number;
+                        /** @description Why no finding is kept, when none is. */
+                        findings_note?: string;
+                        /** @description The words asked for, when findings_search was given. */
+                        findings_search?: string;
+                        /** @description The topic asked for, when findings_topic was given. */
+                        findings_topic?: string;
                         findings_total?: number;
                         gift_budget_usd?: {
                             max?: number;
@@ -2560,6 +2573,15 @@ export interface operations {
                         };
                         summary?: string;
                         title?: string;
+                        /** @description The topics research sorted their findings into, once sorted. */
+                        topics?: ({
+                            /** @description What a giver should steer clear of. */
+                            avoid?: boolean;
+                            findings?: number;
+                            topic?: string;
+                        } & {
+                            [key: string]: unknown;
+                        })[];
                         tracked?: boolean;
                         tracked_since?: string;
                         why_now?: string;

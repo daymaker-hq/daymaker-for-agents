@@ -20,6 +20,11 @@ export interface DaymakerTool {
     idempotentHint: boolean;
     openWorldHint: boolean;
   };
+  /**
+   * Set on a tool listed under the hosted server's name for two operations (`save_campaign`): the operation an
+   * input calls, and the fields it must have. Without it the tool calls `operationId`.
+   */
+  route?: (args: Record<string, unknown>) => { operationId: OperationId; required: readonly string[] };
 }
 
 export const SCOPES: readonly KeyScope[] = ["read", "work", "send"];
@@ -80,9 +85,8 @@ function describe(op: OperationSpec): string {
   }
   // The contract ends each description with its scope, which the line above already says.
   const desc = op.description.replace(/\s*Scope: `\w+`\.\s*$/, "").trim();
-  let text = lines.join("\n") + (desc && desc !== op.summary.trim() ? `\n\n${desc}` : "");
-  if (text.length > MAX_DESCRIPTION) text = text.slice(0, MAX_DESCRIPTION - 3).trimEnd() + "...";
-  return text;
+  const text = lines.join("\n") + (desc && desc !== op.summary.trim() ? `\n\n${desc}` : "");
+  return clip(text);
 }
 
 export interface ToolFilter {
@@ -92,28 +96,108 @@ export interface ToolFilter {
   scopes?: readonly KeyScope[];
 }
 
-export function buildTools(filter: ToolFilter = {}): DaymakerTool[] {
-  return (Object.values(OPERATIONS) as OperationSpec[])
-    .filter((op) => !filter.readOnly || op.scope === "read")
-    .filter((op) => !filter.scopes?.length || filter.scopes.includes(op.scope))
-    .map((op) => ({
-      name: toolName(op.operationId),
-      operationId: op.operationId as OperationId,
+function toolFor(op: OperationSpec): DaymakerTool {
+  return {
+    name: toolName(op.operationId),
+    operationId: op.operationId as OperationId,
+    title: op.summary || op.operationId,
+    description: describe(op),
+    inputSchema: inputSchemaFor(op),
+    annotations: {
       title: op.summary || op.operationId,
-      description: describe(op),
-      inputSchema: inputSchemaFor(op),
+      // The read scope changes nothing, also where the method is POST (a price check).
+      readOnlyHint: op.scope === "read",
+      // MCP reads false as "only adds". Outside the read scope a tool here may replace a note,
+      // swap a pick, spend credits or send, so none of them promises that.
+      destructiveHint: op.scope !== "read",
+      // Repeating a read, a set-to-value or a removal changes nothing more. So does repeating a
+      // send, because its key is part of the arguments. Any other POST gets a new key on each
+      // call and would act again.
+      idempotentHint: op.scope === "read" || op.method === "PUT" || op.method === "DELETE" || isSend(op),
+      openWorldHint: true,
+    },
+  };
+}
+
+const HOSTED = "the name the hosted Daymaker MCP server (daymaker.com/mcp) gives it";
+
+function clip(text: string): string {
+  return text.length > MAX_DESCRIPTION ? text.slice(0, MAX_DESCRIPTION - 3).trimEnd() + "..." : text;
+}
+
+/**
+ * The hosted server's tool names that no operation tool has, from the one definition both servers share: the
+ * contract's `x-mcp-tool` (OperationSpec.mcpTool). One operation is listed again under the hosted name. Two
+ * operations that differ by one path field (create and change) are one tool that calls the change when the field is
+ * given. Any other shape stops here, so a contract the tools cannot follow fails the build, not a call.
+ */
+function hostedTools(ops: readonly OperationSpec[], taken: ReadonlySet<string>): DaymakerTool[] {
+  const groups = new Map<string, OperationSpec[]>();
+  for (const op of ops) {
+    if (!op.mcpTool || taken.has(op.mcpTool)) continue;
+    groups.set(op.mcpTool, [...(groups.get(op.mcpTool) ?? []), op]);
+  }
+  const out: DaymakerTool[] = [];
+  for (const [name, group] of groups) {
+    if (group.length === 1) {
+      const base = toolFor(group[0]!);
+      out.push({ ...base, name, description: clip(`Same as ${base.name}, under ${HOSTED}.\n\n${base.description}`) });
+      continue;
+    }
+    const [plain, keyed] = [...group].sort((a, b) => a.pathParams.length - b.pathParams.length);
+    const extra = keyed?.pathParams.filter((p) => !plain!.pathParams.includes(p)) ?? [];
+    const sameRest = plain!.pathParams.every((p) => keyed!.pathParams.includes(p));
+    if (group.length !== 2 || extra.length !== 1 || !sameRest || plain!.scope !== keyed!.scope) {
+      throw new Error(`hosted tool ${name} covers ${group.map((o) => o.operationId).join(", ")}, which the local server cannot list as one tool`);
+    }
+    const field = extra[0]!;
+    const [a, b] = [toolFor(plain!), toolFor(keyed!)];
+    const required = (t: DaymakerTool) => t.inputSchema.required ?? [];
+    const both = required(a).filter((r) => required(b).includes(r) && r !== field);
+    out.push({
+      name,
+      operationId: a.operationId,
+      title: `${a.title}, or ${b.title.toLowerCase()}`,
+      description: clip(
+        `Same as ${a.name} without ${field} (${plain!.method} /api/v2${plain!.path}), and ${b.name} with it, under ${HOSTED}.\n\n${b.description}`,
+      ),
+      inputSchema: {
+        type: "object",
+        properties: { ...a.inputSchema.properties, ...b.inputSchema.properties },
+        ...(both.length ? { required: both } : {}),
+        additionalProperties: false,
+      },
       annotations: {
-        title: op.summary || op.operationId,
-        // The read scope changes nothing, also where the method is POST (a price check).
-        readOnlyHint: op.scope === "read",
-        // MCP reads false as "only adds". Outside the read scope a tool here may replace a note,
-        // swap a pick, spend credits or send, so none of them promises that.
-        destructiveHint: op.scope !== "read",
-        // Repeating a read, a set-to-value or a removal changes nothing more. So does repeating a
-        // send, because its key is part of the arguments. Any other POST gets a new key on each
-        // call and would act again.
-        idempotentHint: op.scope === "read" || op.method === "PUT" || op.method === "DELETE" || isSend(op),
+        title: `${a.title}, or ${b.title.toLowerCase()}`,
+        readOnlyHint: a.annotations.readOnlyHint && b.annotations.readOnlyHint,
+        destructiveHint: a.annotations.destructiveHint || b.annotations.destructiveHint,
+        idempotentHint: a.annotations.idempotentHint && b.annotations.idempotentHint,
         openWorldHint: true,
       },
-    }));
+      route: (args) => {
+        const given = args[field] !== undefined && args[field] !== null && args[field] !== "";
+        const t = given ? b : a;
+        return { operationId: t.operationId, required: required(t) };
+      },
+    });
+  }
+  return out;
+}
+
+/**
+ * One tool per API operation, named after its SDK method, then the hosted server's names for the same operations
+ * where they differ (`get_workspace`, `save_campaign`, `get_send_status`), so a prompt written for either server
+ * finds its tools here. The hosted tools with no API operation (its research graph, for one) need a sign-in and are
+ * not listed: this server only has a key.
+ */
+export function buildTools(filter: ToolFilter = {}): DaymakerTool[] {
+  const all = Object.values(OPERATIONS) as OperationSpec[];
+  const kept = (op: OperationSpec) => (!filter.readOnly || op.scope === "read") && (!filter.scopes?.length || filter.scopes.includes(op.scope));
+  const tools = all.filter(kept).map(toolFor);
+  // A hosted name is listed only when every operation it covers is: half of save_campaign would be a different tool.
+  const listed = new Set(all.filter(kept).map((op) => op.operationId));
+  const hosted = hostedTools(all, new Set(all.map((op) => toolName(op.operationId)))).filter((t) =>
+    all.filter((op) => op.mcpTool === t.name).every((op) => listed.has(op.operationId)),
+  );
+  return [...tools, ...hosted];
 }

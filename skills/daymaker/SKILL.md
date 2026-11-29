@@ -7,7 +7,7 @@ description: Research leads, pick gifts they would love and send them with Dayma
 
 Daymaker finds people worth reaching, researches what they care about, picks gifts they would love, and sends them. You act as the signed-in person in their own workspace: their role, their team's limits and their credits apply, exactly as in the Daymaker app.
 
-Tool names below are the hosted server's (`daymaker`). The local server (`daymaker-api`) has one tool per API operation, so a few names differ: `get_me` for `get_workspace`, `create_campaign` and `update_campaign` for `save_campaign`, `sync_purchase` for `get_send_status`, `clear_gift` to take a pick back (the hosted `choose_gift` does both), `create_purchase_checkout` to pay for gifts that were claimed from a link (the hosted `create_checkout` does both), and a separate `quote_...` tool before each gift send.
+Tool names below are the hosted server's (`daymaker`). The local server (`daymaker-api`) has one tool per API operation and also lists `get_workspace`, `save_campaign` and `get_send_status` under the hosted names, but a few things still differ: `clear_gift` to take a pick back (the hosted `choose_gift` does both), `create_purchase_checkout` to pay for gifts that were claimed from a link (the hosted `create_checkout` does both), and a separate `quote_...` tool before each gift send.
 
 1. **Start with the workspace.** Call `get_workspace` first: who is connected, their role, credits, gift budget, and the gift categories never to suggest.
 2. **Find the people.** `list_leads` and `list_campaigns` show who is there; `get_campaign` lists a campaign's people; `add_leads` adds new ones. Never guess an email or a mailing address: use what the person gives you or what Daymaker has.

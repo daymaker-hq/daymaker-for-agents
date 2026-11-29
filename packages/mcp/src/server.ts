@@ -149,12 +149,13 @@ export function createDaymakerMcpServer(options: DaymakerMcpOptions = {}): Serve
     if (!tool) return text({ error: { code: "unknown_tool", message: `No tool named ${req.params.name}` } }, true);
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
-    const missing = (tool.inputSchema.required ?? []).filter((k) => blank(args[k]));
+    const route = tool.route?.(args) ?? { operationId: tool.operationId, required: tool.inputSchema.required ?? [] };
+    const missing = route.required.filter((k) => blank(args[k]));
     if (missing.length) {
       return text({ error: { code: "validation_error", message: `Missing required field(s): ${missing.join(", ")}` } }, true);
     }
     try {
-      const res = await client.request(tool.operationId, args as never);
+      const res = await client.request(route.operationId, args as never);
       return text({
         status: res.status,
         request_id: res.requestId,

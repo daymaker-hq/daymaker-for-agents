@@ -210,6 +210,18 @@ describe("building a request", () => {
     expect(c.headers["user-agent"]).toMatch(/^daymaker-sdk-js\//);
   });
 
+  it("searches a lead's findings by words and by topic, 15 a page", async () => {
+    const { dm, calls } = client({ body: { lead_id: "l1", findings_total: 478, findings_matched: 2, topics: [], findings: [] } });
+    const lead = await dm.getLead({ lead_id: "l1", findings_search: "marathon finish time", findings_topic: "Running", findings_offset: 15 });
+    expect(calls[0]!.url.pathname).toBe("/api/v2/leads/l1");
+    expect(Object.fromEntries(calls[0]!.url.searchParams)).toEqual({ findings_search: "marathon finish time", findings_topic: "Running", findings_offset: "15" });
+    expect(lead.findings_matched).toBe(2);
+    const op = OPERATIONS.getLead;
+    expect(op.queryParams.map((q) => q.name)).toEqual(["findings_offset", "findings_search", "findings_topic"]);
+    expect(op.inputSchema.properties.findings_search).toMatchObject({ type: "string", minLength: 1, maxLength: 200 });
+    expect(op.inputSchema.properties.findings_topic).toMatchObject({ type: "string", minLength: 1, maxLength: 80 });
+  });
+
   it("encodes a time zone's plus sign once", async () => {
     const { dm, calls } = client({ body: {} });
     await dm.listLeads({ updated_since: "2026-11-01T09:00:00+02:00" });

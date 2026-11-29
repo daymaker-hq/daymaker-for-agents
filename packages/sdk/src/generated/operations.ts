@@ -202,7 +202,7 @@ export const OPERATIONS = {
     "method": "GET",
     "path": "/leads/{lead_id}",
     "summary": "Get a lead",
-    "description": "One lead: who they are, what research found (with sources, 15 findings per page), the gift ideas and the pick (each with why it fits, price with fees, link and warnings), the note, contact details, how a gift was sent and its history, and `gift_link`: the link you share with them yourself, while it can still be claimed (GET /campaigns/{campaign_id} has every person's at once). The `why` of a gift is for the sender only: never put it in a note.\n\nScope: `read`.",
+    "description": "One lead: who they are, what research found (with sources, 15 findings per page; `findings_search` finds the ones that hold given words among all of them, `findings_topic` keeps one of the `topics`), the gift ideas and the pick (each with why it fits, price with fees, link and warnings), the note, contact details, how a gift was sent and its history, and `gift_link`: the link you share with them yourself, while it can still be claimed (GET /campaigns/{campaign_id} has every person's at once). The `why` of a gift is for the sender only: never put it in a note.\n\nScope: `read`.",
     "tag": "Leads",
     "scope": "read",
     "mcpTool": "get_lead",
@@ -215,6 +215,14 @@ export const OPERATIONS = {
     "queryParams": [
       {
         "name": "findings_offset",
+        "required": false
+      },
+      {
+        "name": "findings_search",
+        "required": false
+      },
+      {
+        "name": "findings_topic",
         "required": false
       }
     ],
@@ -233,6 +241,18 @@ export const OPERATIONS = {
           "minimum": 0,
           "default": 0,
           "description": "Where the findings start: findings_next_offset from the last answer."
+        },
+        "findings_search": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Words to find among all their findings (text, source, date and topic), such as `marathon race finish time` or `age born birthday`: the findings that hold any of them, the ones that hold the most first, 15 at a time. Give the words a finding would use, and synonyms."
+        },
+        "findings_topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Only the findings research sorted under this topic: one of the names in `topics`."
         }
       },
       "required": [
@@ -418,7 +438,7 @@ export const OPERATIONS = {
     "method": "PUT",
     "path": "/leads/{lead_id}/gift",
     "summary": "Choose a gift",
-    "description": "Makes one of the lead's gift ideas (`gift_id` from GET /leads/{lead_id}) the pick, and drafts its note. A pick that is paid for, or in an open payment page or offer, cannot change.\n\nScope: `work`.",
+    "description": "Makes one of the lead's gift ideas (`gift_id` from GET /leads/{lead_id}) the pick, and drafts its note. A pick that is paid for cannot change. Choosing a new gift can update an uncharged offer the recipient has opened but hasn't answered. An unopened or already accepted offer can keep its original gift after the pick changes. An existing payment page still buys the gift it was created for.\n\nScope: `work`.",
     "tag": "Gifts",
     "scope": "work",
     "mcpTool": "choose_gift",
