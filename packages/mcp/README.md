@@ -1,6 +1,6 @@
 # @daymaker/mcp
 
-A local MCP server (stdio) for [Daymaker](https://daymaker.com): one tool per [Daymaker API](https://daymaker.com/api/v2/docs) operation, generated from the published contract. It calls the API with your API key, so it works in any MCP client that can start a local process.
+A local MCP server (stdio) for [Daymaker](https://daymaker.com): one tool per [Daymaker API](https://daymaker.com/api/v2/docs) operation, generated from the published contract, plus the hosted server's names for the operations it names otherwise. It calls the API with your API key, so it works in any MCP client that can start a local process.
 
 If your client can sign in to an MCP server, you may not need this: add `https://daymaker.com/mcp` and sign in to Daymaker instead, with no key.
 

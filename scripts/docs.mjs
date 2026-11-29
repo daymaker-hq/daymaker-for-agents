@@ -2,12 +2,15 @@
 //   node scripts/docs.mjs          rewrite README.md
 //   node scripts/docs.mjs --check  fail if README.md is stale
 import { readFile, writeFile } from "node:fs/promises";
-import { buildTools } from "../packages/mcp/dist/tools.js";
+import { buildTools, toolName } from "../packages/mcp/dist/tools.js";
 import { OPERATIONS } from "../packages/sdk/dist/index.js";
 
 const START = "<!-- tools:start -->";
 const END = "<!-- tools:end -->";
 const path = new URL("../README.md", import.meta.url);
+
+/** Text for one table cell: a backslash or a pipe kept as itself, on one line. */
+const cell = (text) => text.replace(/[\\|]/g, "\\$&").replace(/\s+/g, " ").trim();
 
 const rows = buildTools().map((t) => {
   const op = OPERATIONS[t.operationId];
@@ -16,13 +19,18 @@ const rows = buildTools().map((t) => {
     op.credits ? "can use credits" : "",
     op.idempotency === "required" ? "Idempotency-Key required" : op.idempotency === "optional" ? "takes an Idempotency-Key" : "",
   ].filter(Boolean).join(", ");
-  const summary = op.summary.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+  const summary = cell(op.summary);
+  if (t.name !== toolName(t.operationId)) {
+    // A hosted server's name for operations listed above under their own names.
+    const same = Object.values(OPERATIONS).filter((o) => o.mcpTool === t.name).map((o) => `\`${toolName(o.operationId)}\``).join(" or ");
+    return `| \`${t.name}\` | \`${t.operationId}\` | \`${op.method} ${op.path}\` | ${op.scope} | ${cell(t.title)} | the hosted server's name; same as ${same} |`;
+  }
   return `| \`${t.name}\` | \`${t.operationId}\` | \`${op.method} ${op.path}\` | ${op.scope} | ${summary} | ${notes} |`;
 });
 const table = [
   START,
   "",
-  `${rows.length} tools, one per Daymaker API operation. A tool's name is the snake_case of its SDK method.`,
+  `${rows.length} tools: one per Daymaker API operation, named the snake_case of its SDK method, then the hosted server's names for the operations it names otherwise, so a prompt written for either server finds its tools.`,
   "",
   "| Tool | SDK method | Route | Scope | What it does | Notes |",
   "| ---- | ---------- | ----- | ----- | ------------ | ----- |",

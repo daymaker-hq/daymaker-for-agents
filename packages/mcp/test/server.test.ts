@@ -7,6 +7,8 @@ import { buildTools, createDaymakerMcpServer, instructionsFor, optionsFromEnv, S
 const KEY = "dmk_live_" + "x".repeat(40);
 const REVISION = "a".repeat(64);
 const SEND = { campaign_id: "c1", leads: [{ lead_id: "l1", how: "email_link" }], quote_revision: REVISION, idempotency_key: "model-key-1" };
+/** The hosted server's names for operations whose tools here are named otherwise (the contract's x-mcp-tool). */
+const HOSTED_NAMES = ["get_workspace", "save_campaign", "get_send_status"];
 const SENDS = ["create_checkout", "create_purchase_checkout", "reach_out", "reply_to_signal", "send_gift_links"];
 
 type Reply = { status: number; body: unknown; headers?: Record<string, string> } | Error;
@@ -47,18 +49,51 @@ const NOT_TOOLS = new Set([
 const toolsNamedIn = (text: string) => (text.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? []).filter((w) => !NOT_TOOLS.has(w));
 
 describe("tool table", () => {
-  it("has one tool per operation, named in snake_case", () => {
+  it("has one tool per operation, named in snake_case, and the hosted server's names", () => {
     expect(toolName("sendGiftLinks")).toBe("send_gift_links");
     expect(toolName("getMe")).toBe("get_me");
     expect(toolName("quotePurchaseCheckout")).toBe("quote_purchase_checkout");
     const tools = buildTools();
-    expect(tools).toHaveLength(Object.keys(OPERATIONS).length);
+    expect(tools).toHaveLength(Object.keys(OPERATIONS).length + HOSTED_NAMES.length);
     expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);
     for (const t of tools) expect(t.name).toMatch(/^[a-z][a-z0-9_]*$/);
   });
 
+  it("lists every tool the hosted server lists for the API, by the contract's x-mcp-tool", () => {
+    const hosted = [...new Set(Object.values(OPERATIONS).map((o): string | null => o.mcpTool).filter((n): n is string => n !== null))];
+    const names = buildTools().map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(hosted));
+    expect(names).toEqual(expect.arrayContaining(HOSTED_NAMES));
+    expect(new Set(names).size).toBe(names.length);
+    const ws = buildTools().find((t) => t.name === "get_workspace")!;
+    expect(ws.operationId).toBe("getMe");
+    expect(ws.description).toMatch(/Same as get_me/);
+    // A hosted name follows its operations' scope.
+    expect(buildTools({ readOnly: true }).map((t) => t.name)).toContain("get_workspace");
+    expect(buildTools({ readOnly: true }).map((t) => t.name)).not.toContain("save_campaign");
+  });
+
+  it("save_campaign creates without a campaign_id and changes the campaign with one", async () => {
+    const tool = buildTools().find((t) => t.name === "save_campaign")!;
+    expect(tool.inputSchema.required ?? []).not.toContain("campaign_id");
+    expect(tool.inputSchema.required ?? []).not.toContain("name");
+    // Each field is checked as both operations check it.
+    for (const op of [OPERATIONS.createCampaign, OPERATIONS.updateCampaign]) {
+      for (const [k, v] of Object.entries(op.inputSchema.properties)) expect(tool.inputSchema.properties[k], k).toEqual(v);
+    }
+    const { fetch, calls } = fakeFetch({ status: 200, body: { campaign_id: "c9" } });
+    const mcp = await connect(fetch);
+    await mcp.callTool({ name: "save_campaign", arguments: { name: "Spring" } });
+    await mcp.callTool({ name: "save_campaign", arguments: { campaign_id: "c9", status: "paused" } });
+    expect(calls.map((c) => `${c.init.method} ${new URL(c.url).pathname}`)).toEqual(["POST /api/v2/campaigns", "PATCH /api/v2/campaigns/c9"]);
+    const missing = json(await mcp.callTool({ name: "save_campaign", arguments: {} }));
+    expect(missing.error.code).toBe("validation_error");
+    expect(missing.error.message).toMatch(/name/);
+    expect(calls).toHaveLength(2);
+  });
+
   it("read-only keeps every tool that changes nothing, and no other", () => {
-    const want = Object.values(OPERATIONS).filter((o) => o.scope === "read").map((o) => toolName(o.operationId)).sort();
+    const want = [...Object.values(OPERATIONS).filter((o) => o.scope === "read").map((o) => toolName(o.operationId)), "get_workspace"].sort();
     const got = buildTools({ readOnly: true }).map((t) => t.name).sort();
     expect(got).toEqual(want);
     expect(got).toEqual(expect.arrayContaining(["get_me", "list_leads", "quote_gift_links", "review_send"]));
@@ -70,7 +105,7 @@ describe("tool table", () => {
     const tools = buildTools({ scopes: ["read", "work"] });
     expect(tools.some((t) => OPERATIONS[t.operationId].scope === "work")).toBe(true);
     expect(tools.some((t) => OPERATIONS[t.operationId].scope === "send")).toBe(false);
-    expect(buildTools({ scopes: [] })).toHaveLength(Object.keys(OPERATIONS).length);
+    expect(buildTools({ scopes: [] })).toHaveLength(Object.keys(OPERATIONS).length + HOSTED_NAMES.length);
     expect(buildTools({ readOnly: true, scopes: ["send"] })).toHaveLength(0);
   });
 
@@ -226,7 +261,7 @@ describe("server", () => {
   it("lists the tools with their input schemas", async () => {
     const mcp = await connect(fakeFetch({ status: 200, body: {} }).fetch);
     const { tools } = await mcp.listTools();
-    expect(tools).toHaveLength(Object.keys(OPERATIONS).length);
+    expect(tools).toHaveLength(Object.keys(OPERATIONS).length + HOSTED_NAMES.length);
     const send = tools.find((t) => t.name === "send_gift_links")!;
     expect(send.inputSchema.required).toEqual(expect.arrayContaining(["campaign_id", "leads", "quote_revision", "idempotency_key"]));
     expect(send.inputSchema.additionalProperties).toBe(false);

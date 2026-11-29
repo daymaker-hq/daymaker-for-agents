@@ -162,7 +162,7 @@ The tools the server lists do not depend on your key. A tool your key's scopes d
 
 <!-- tools:start -->
 
-30 tools, one per Daymaker API operation. A tool's name is the snake_case of its SDK method.
+33 tools: one per Daymaker API operation, named the snake_case of its SDK method, then the hosted server's names for the operations it names otherwise, so a prompt written for either server finds its tools.
 
 | Tool | SDK method | Route | Scope | What it does | Notes |
 | ---- | ---------- | ----- | ----- | ------------ | ----- |
@@ -196,10 +196,13 @@ The tools the server lists do not depend on your key. A tool your key's scopes d
 | `list_signals` | `listSignals` | `GET /signals` | read | List signals |  |
 | `decide_signal` | `decideSignal` | `POST /signals/{signal_id}/decision` | work | Sort a signal | takes an Idempotency-Key |
 | `reply_to_signal` | `replyToSignal` | `POST /signals/{signal_id}/reply` | send | Reply to a signal | sends in your name, Idempotency-Key required |
+| `get_workspace` | `getMe` | `GET /me` | read | Your workspace | the hosted server's name; same as `get_me` |
+| `save_campaign` | `createCampaign` | `POST /campaigns` | work | Create a campaign, or change a campaign | the hosted server's name; same as `create_campaign` or `update_campaign` |
+| `get_send_status` | `syncPurchase` | `POST /purchases/{purchase_id}/sync` | send | Check and finish a purchase | the hosted server's name; same as `sync_purchase` |
 
 <!-- tools:end -->
 
-The hosted server at `https://daymaker.com/mcp` has its own tool list, curated for agents, with a few things the API does not have yet. Its list can change on Daymaker's side; your client shows the current one.
+The hosted server at `https://daymaker.com/mcp` lists the same operations under the names in the contract's `x-mcp-tool`, which this server lists too. It also has a few tools that need a sign-in and have no API operation yet (a lead's research graph, for one); those are only on the hosted server. Its list can change on Daymaker's side; your client shows the current one.
 
 ## The SDK
 
@@ -241,7 +244,7 @@ Errors are JSON: `{ "error": { "code", "message", "request_id", ... } }`. `400` 
 
 - **The hosted server takes a sign-in, not an API key.** For a key, use the local server or the SDK.
 - **Cursor cannot sign in to the hosted server yet.** Use the local server in Cursor.
-- **The two servers have different tool lists.** The hosted one is curated by Daymaker and has a few things the API does not have yet; the local one is exactly the API.
+- **The two servers have different tool lists.** The local one is exactly the API, under its own names and the hosted server's; the hosted one also has a few things the API does not have yet.
 - **No test mode for writes.** Every `dmk_live_` key works in your real workspace. Give an agent a Read only key while you try things out.
 
 Looking for cakes? The Cold Caked Cake API is a different API with its own keys (`dm_live_`, `dm_test_`): <https://coldcaked.com/docs/api>. Those keys do not work here, and Daymaker keys do not work there.

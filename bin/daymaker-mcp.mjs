@@ -15560,7 +15560,7 @@ var OPERATIONS = {
     "method": "GET",
     "path": "/leads/{lead_id}",
     "summary": "Get a lead",
-    "description": "One lead: who they are, what research found (with sources, 15 findings per page), the gift ideas and the pick (each with why it fits, price with fees, link and warnings), the note, contact details, how a gift was sent and its history, and `gift_link`: the link you share with them yourself, while it can still be claimed (GET /campaigns/{campaign_id} has every person's at once). The `why` of a gift is for the sender only: never put it in a note.\n\nScope: `read`.",
+    "description": "One lead: who they are, what research found (with sources, 15 findings per page; `findings_search` finds the ones that hold given words among all of them, `findings_topic` keeps one of the `topics`), the gift ideas and the pick (each with why it fits, price with fees, link and warnings), the note, contact details, how a gift was sent and its history, and `gift_link`: the link you share with them yourself, while it can still be claimed (GET /campaigns/{campaign_id} has every person's at once). The `why` of a gift is for the sender only: never put it in a note.\n\nScope: `read`.",
     "tag": "Leads",
     "scope": "read",
     "mcpTool": "get_lead",
@@ -15573,6 +15573,14 @@ var OPERATIONS = {
     "queryParams": [
       {
         "name": "findings_offset",
+        "required": false
+      },
+      {
+        "name": "findings_search",
+        "required": false
+      },
+      {
+        "name": "findings_topic",
         "required": false
       }
     ],
@@ -15591,6 +15599,18 @@ var OPERATIONS = {
           "minimum": 0,
           "default": 0,
           "description": "Where the findings start: findings_next_offset from the last answer."
+        },
+        "findings_search": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Words to find among all their findings (text, source, date and topic), such as `marathon race finish time` or `age born birthday`: the findings that hold any of them, the ones that hold the most first, 15 at a time. Give the words a finding would use, and synonyms."
+        },
+        "findings_topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Only the findings research sorted under this topic: one of the names in `topics`."
         }
       },
       "required": [
@@ -15776,7 +15796,7 @@ var OPERATIONS = {
     "method": "PUT",
     "path": "/leads/{lead_id}/gift",
     "summary": "Choose a gift",
-    "description": "Makes one of the lead's gift ideas (`gift_id` from GET /leads/{lead_id}) the pick, and drafts its note. A pick that is paid for, or in an open payment page or offer, cannot change.\n\nScope: `work`.",
+    "description": "Makes one of the lead's gift ideas (`gift_id` from GET /leads/{lead_id}) the pick, and drafts its note. A pick that is paid for cannot change. Choosing a new gift can update an uncharged offer the recipient has opened but hasn't answered. An unopened or already accepted offer can keep its original gift after the pick changes. An existing payment page still buys the gift it was created for.\n\nScope: `work`.",
     "tag": "Gifts",
     "scope": "work",
     "mcpTool": "choose_gift",
@@ -17388,7 +17408,7 @@ var OPERATIONS = {
 };
 
 // packages/sdk/src/version.ts
-var SDK_VERSION = "0.4.1";
+var SDK_VERSION = "0.5.0-rc.1";
 
 // packages/sdk/src/client.ts
 var DEFAULT_API_URL = "https://daymaker.com/api/v2";
@@ -17696,14 +17716,13 @@ function describe2(op) {
     );
   }
   const desc = op.description.replace(/\s*Scope: `\w+`\.\s*$/, "").trim();
-  let text2 = lines.join("\n") + (desc && desc !== op.summary.trim() ? `
+  const text2 = lines.join("\n") + (desc && desc !== op.summary.trim() ? `
 
 ${desc}` : "");
-  if (text2.length > MAX_DESCRIPTION) text2 = text2.slice(0, MAX_DESCRIPTION - 3).trimEnd() + "...";
-  return text2;
+  return clip(text2);
 }
-function buildTools(filter = {}) {
-  return Object.values(OPERATIONS).filter((op) => !filter.readOnly || op.scope === "read").filter((op) => !filter.scopes?.length || filter.scopes.includes(op.scope)).map((op) => ({
+function toolFor(op) {
+  return {
     name: toolName(op.operationId),
     operationId: op.operationId,
     title: op.summary || op.operationId,
@@ -17722,7 +17741,81 @@ function buildTools(filter = {}) {
       idempotentHint: op.scope === "read" || op.method === "PUT" || op.method === "DELETE" || isSend(op),
       openWorldHint: true
     }
-  }));
+  };
+}
+var HOSTED = "the name the hosted Daymaker MCP server (daymaker.com/mcp) gives it";
+function clip(text2) {
+  return text2.length > MAX_DESCRIPTION ? text2.slice(0, MAX_DESCRIPTION - 3).trimEnd() + "..." : text2;
+}
+function hostedTools(ops, taken) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const op of ops) {
+    if (!op.mcpTool || taken.has(op.mcpTool)) continue;
+    groups.set(op.mcpTool, [...groups.get(op.mcpTool) ?? [], op]);
+  }
+  const out = [];
+  for (const [name, group] of groups) {
+    if (group.length === 1) {
+      const base = toolFor(group[0]);
+      out.push({ ...base, name, description: clip(`Same as ${base.name}, under ${HOSTED}.
+
+${base.description}`) });
+      continue;
+    }
+    const [plain, keyed] = [...group].sort((a2, b2) => a2.pathParams.length - b2.pathParams.length);
+    const extra = keyed?.pathParams.filter((p) => !plain.pathParams.includes(p)) ?? [];
+    const sameRest = plain.pathParams.every((p) => keyed.pathParams.includes(p));
+    if (group.length !== 2 || extra.length !== 1 || !sameRest || plain.scope !== keyed.scope) {
+      throw new Error(`hosted tool ${name} covers ${group.map((o) => o.operationId).join(", ")}, which the local server cannot list as one tool`);
+    }
+    const field = extra[0];
+    const [a, b] = [toolFor(plain), toolFor(keyed)];
+    const differs = Object.keys(a.inputSchema.properties).filter(
+      (k) => k in b.inputSchema.properties && JSON.stringify(a.inputSchema.properties[k]) !== JSON.stringify(b.inputSchema.properties[k])
+    );
+    if (differs.length) throw new Error(`hosted tool ${name}: ${differs.join(", ")} differ between ${a.operationId} and ${b.operationId}`);
+    const required2 = (t) => t.inputSchema.required ?? [];
+    const both = required2(a).filter((r) => required2(b).includes(r) && r !== field);
+    out.push({
+      name,
+      operationId: a.operationId,
+      title: `${a.title}, or ${b.title.toLowerCase()}`,
+      description: clip(
+        `Same as ${a.name} without ${field} (${plain.method} /api/v2${plain.path}), and ${b.name} with it, under ${HOSTED}.
+
+${b.description}`
+      ),
+      inputSchema: {
+        type: "object",
+        properties: { ...a.inputSchema.properties, ...b.inputSchema.properties },
+        ...both.length ? { required: both } : {},
+        additionalProperties: false
+      },
+      annotations: {
+        title: `${a.title}, or ${b.title.toLowerCase()}`,
+        readOnlyHint: a.annotations.readOnlyHint && b.annotations.readOnlyHint,
+        destructiveHint: a.annotations.destructiveHint || b.annotations.destructiveHint,
+        idempotentHint: a.annotations.idempotentHint && b.annotations.idempotentHint,
+        openWorldHint: true
+      },
+      route: (args) => {
+        const given = args[field] !== void 0 && args[field] !== null && args[field] !== "";
+        const t = given ? b : a;
+        return { operationId: t.operationId, required: required2(t) };
+      }
+    });
+  }
+  return out;
+}
+function buildTools(filter = {}) {
+  const all = Object.values(OPERATIONS);
+  const kept = (op) => (!filter.readOnly || op.scope === "read") && (!filter.scopes?.length || filter.scopes.includes(op.scope));
+  const tools = all.filter(kept).map(toolFor);
+  const listed = new Set(all.filter(kept).map((op) => op.operationId));
+  const hosted = hostedTools(all, new Set(all.map((op) => toolName(op.operationId)))).filter(
+    (t) => all.filter((op) => op.mcpTool === t.name).every((op) => listed.has(op.operationId))
+  );
+  return [...tools, ...hosted];
 }
 
 // packages/mcp/src/config.ts
@@ -19625,12 +19718,13 @@ function createDaymakerMcpServer(options = {}) {
     if (!tool) return text({ error: { code: "unknown_tool", message: `No tool named ${req.params.name}` } }, true);
     const args = req.params.arguments ?? {};
     const blank = (v) => v === void 0 || v === null || typeof v === "string" && v.trim() === "";
-    const missing = (tool.inputSchema.required ?? []).filter((k) => blank(args[k]));
+    const route = tool.route?.(args) ?? { operationId: tool.operationId, required: tool.inputSchema.required ?? [] };
+    const missing = route.required.filter((k) => blank(args[k]));
     if (missing.length) {
       return text({ error: { code: "validation_error", message: `Missing required field(s): ${missing.join(", ")}` } }, true);
     }
     try {
-      const res = await client.request(tool.operationId, args);
+      const res = await client.request(route.operationId, args);
       return text({
         status: res.status,
         request_id: res.requestId,
